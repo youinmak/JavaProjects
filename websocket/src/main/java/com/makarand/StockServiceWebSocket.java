@@ -1,39 +1,39 @@
 package com.makarand;
 
-import org.eclipse.jetty.websocket.api.Session;
-import org.eclipse.jetty.websocket.api.annotations.OnWebSocketClose;
-import org.eclipse.jetty.websocket.api.annotations.OnWebSocketConnect;
-import org.eclipse.jetty.websocket.api.annotations.OnWebSocketError;
-import org.eclipse.jetty.websocket.api.annotations.OnWebSocketMessage;
-import org.eclipse.jetty.websocket.api.annotations.WebSocket;
+import jakarta.websocket.OnClose;
+import jakarta.websocket.OnError;
+import jakarta.websocket.OnMessage;
+import jakarta.websocket.OnOpen;
+import jakarta.websocket.Session;
+import jakarta.websocket.server.ServerEndpoint;
 
 import java.io.IOException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
-@WebSocket
+@ServerEndpoint("/stocks")
 public class StockServiceWebSocket {
 
   private Session session;
-  private ScheduledExecutorService executor = Executors.newScheduledThreadPool(1);
+  private final ScheduledExecutorService executor = Executors.newScheduledThreadPool(1);
 
-  // called when the socket connection with the browser is established
-  @OnWebSocketConnect
+  @OnOpen
   public void handleConnect(Session session) {
     this.session = session;
+    System.out.println("Connected: " + session.getId());
   }
 
-  // called when the connection closed
-  @OnWebSocketClose
-  public void handleClose(int statusCode, String reason) {
-    System.out.println("Connection closed with statusCode=" + statusCode + ", reason=" + reason);
+  @OnClose
+  public void handleClose(Session session, jakarta.websocket.CloseReason closeReason) {
+    System.out.println("Connection closed: " + session.getId() + " reason=" + closeReason.getReasonPhrase());
+    shutdownExecutor();
   }
 
-  // called when a message received from the browser
-  @OnWebSocketMessage
+  @OnMessage
   public void handleMessage(String message) {
-    switch (message) {
+    System.out.println("Received message: " + message);
+    switch (message.toLowerCase()) {
       case "start":
         send("Stock service started!");
         executor.scheduleAtFixedRate(() -> send(StockService.getStockInfo()), 0, 5,
@@ -42,32 +42,49 @@ public class StockServiceWebSocket {
       case "stop":
         this.stop();
         break;
+      default:
+        send("Unknown command: " + message + ". Use 'start' or 'stop'.");
     }
   }
 
-  // called in case of an error
-  @OnWebSocketError
+  @OnError
   public void handleError(Throwable error) {
+    System.err.println("Error on session " + (session != null ? session.getId() : "unknown"));
     error.printStackTrace();
+    shutdownExecutor();
   }
 
-  // sends message to browser
   private void send(String message) {
     try {
-      if (session.isOpen()) {
-        session.getRemote().sendString(message);
+      if (session != null && session.isOpen()) {
+        session.getBasicRemote().sendText(message);
+      }
+    } catch (IOException e) {
+      System.err.println("Failed to send message: " + e.getMessage());
+    }
+  }
+
+  private void stop() {
+    try {
+      if (session != null && session.isOpen()) {
+        session.close();
       }
     } catch (IOException e) {
       e.printStackTrace();
+    } finally {
+      shutdownExecutor();
     }
   }
 
-  // closes the socket
-  private void stop() {
+  private void shutdownExecutor() {
+    executor.shutdown();
     try {
-      session.disconnect();
-    } catch (IOException e) {
-      e.printStackTrace();
+      if (!executor.awaitTermination(1, TimeUnit.SECONDS)) {
+        executor.shutdownNow();
+      }
+    } catch (InterruptedException e) {
+      executor.shutdownNow();
+      Thread.currentThread().interrupt();
     }
   }
 }
