@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>WebSocket Stock Service</title>
+    <style>
+        body { font-family: monospace; padding: 20px; background-color: #f0f0f0; }
+        #output { background-color: white; padding: 20px; border: 1px solid #ccc; height: 400px; overflow-y: scroll; }
+        .controls { margin-bottom: 20px; }
+        button { padding: 10px 20px; font-size: 16px; cursor: pointer; }
+    </style>
+</head>
+<body>
+    <h1>WebSocket Stock Service</h1>
+    <div class="controls">
+        <button onclick="start()">Start Updates</button>
+        <button onclick="stop()">Stop Updates</button>
+        <button onclick="clearLogs()">Clear Logs</button>
+    </div>
+    <div id="output"></div>
+
+    <script>
+        let ws;
+        const output = document.getElementById('output');
+
+        function start() {
+            if (ws && ws.readyState === WebSocket.OPEN) return;
+            
+            ws = new WebSocket('ws://' + window.location.hostname + ':8090/stocks');
+            
+            ws.onopen = () => {
+                log("Connected! Sending 'start'...");
+                ws.send("start");
+            };
+
+            ws.onmessage = (event) => {
+                log(event.data);
+            };
+
+            ws.onclose = () => {
+                log("Disconnected.");
+            };
+
+            ws.onerror = (error) => {
+                log("Error: " + error.message);
+            };
+        }
+
+        function stop() {
+            if (ws) ws.send("stop");
+        }
+
+        function clearLogs() {
+            output.innerHTML = '';
+        }
+
+        function log(message) {
+            const div = document.createElement('div');
+            div.textContent = message;
+            output.appendChild(div);
+            output.scrollTop = output.scrollHeight;
+        }
+    </script>
+</body>
+</html>
